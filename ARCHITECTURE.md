@@ -4,6 +4,18 @@
 
 MGMI is a single-process prototype for three operational moments: a consumer verifies a serial, operations staff protect and inspect inventory, and a store reconciles offline POS sales. It uses one PostgreSQL database and deliberately keeps business-critical SQL visible in the API. Authentication, real payment, geocoding, distributor integrations, and production deployment are outside this lite assignment.
 
+## Technology choices
+
+Two reasons apply to the whole stack: it is what I already work with, which matters in an 8-hour box, and it fits the problem as follows.
+
+| Choice | Why it fits | Trade-off |
+| --- | --- | --- |
+| PostgreSQL | Stock, claims and POS sync need transactions. Conditional UPDATE with row locks, CHECK constraints, ON CONFLICT DO NOTHING RETURNING and recursive CTEs (pallet → unit) cover them without extra services. | Needs a running server; here a Docker container. |
+| Fastify | Lightweight, little setup, and inject() lets tests call the API without opening a port. | Smaller ecosystem than Express; structure is up to the project. |
+| Raw SQL with pg, no ORM | The locking and idempotency rules stay visible in the code that relies on them. | Row types are declared by hand and are not checked against the schema. |
+| TypeScript | One language for API and UI; the build fails on type errors. | A compile step. |
+| Vite + Tailwind, no UI framework | Three small screens do not need one; fast dev server and a built-in proxy to the API. | Views build HTML strings, so they would need a framework if the UI grew. |
+
 ## Components and request paths
 
 ~~~mermaid
@@ -56,6 +68,19 @@ erDiagram
   SERIALS ||--o{ SYNC_CONFLICTS : identifies
   ORDERS ||--o{ SYNC_CONFLICTS : reallocates
 ~~~
+
+| Table | Key columns | Rule enforced by the database |
+| --- | --- | --- |
+| locations | id, type, region, lat, lng | type is warehouse, hub, store or distributor |
+| skus | id, name, min_stock | min_stock >= 0 |
+| serials | code, level, parent_code, sku_id, status, location_id, allocated_partner_id, allocated_region, claim_code_hash, claimed_at | allowed level and status values; a pallet has no parent |
+| serial_events | code, from_status, to_status, actor, at | audit trail of status changes |
+| scan_events | code, kind, lat, lng, region, at, flagged, reason | kind is verify or claim |
+| stock | sku_id, location_id, on_hand, reserved, quarantine | one row per SKU and location; reserved + quarantine <= on_hand |
+| orders | id, channel, location_id, status, idempotency_key | idempotency_key is unique |
+| order_lines | order_id, sku_id, qty | qty > 0 |
+| pos_transactions | client_txn_id, store_id, serial_codes, sold_at, received_at, result | client_txn_id is the primary key |
+| sync_conflicts | serial_code, pos_txn_id, order_id, resolution | unique per serial, transaction and order |
 
 PostgreSQL constraints enforce non-negative stock and reserved + quarantine <= on_hand. Serial and order statuses are checked at the database boundary as well as in application logic. The seed is synthetic and includes two SKUs, a warehouse, hub, two stores, distributor, and one 1-pallet → 2-carton → 10-unit hierarchy.
 
