@@ -2,10 +2,5 @@ node_modules/
 dist/
 web/dist/
 .env
-.impeccable/config.local.json
-.impeccable/questions/
-.impeccable/mocks/
-.impeccable/review/
-.impeccable/critique/
-.impeccable/reference/
-.impeccable/shots/
+*.log
+.impeccable/

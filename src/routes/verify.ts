@@ -48,23 +48,33 @@ export async function verifyRoutes(app: FastifyInstance): Promise<void> {
     const last = previous.rows[0] as { lat: number | null; lng: number | null; region: string | null; at: Date } | undefined;
     let reason: string | null = null;
     let speedKmh: number | null = null;
+    const status = serial.rows[0].status as string;
+    if (status === "quarantined" || status === "flagged") reason = "on_hold";
+    else if (["produced", "in_warehouse", "in_transit"].includes(status)) reason = "not_released";
     if (last && query.lat !== undefined && query.lng !== undefined && last.lat !== null && last.lng !== null) {
       speedKmh = travelSpeedKmh(
         { lat: last.lat, lng: last.lng, at: new Date(last.at) },
         { lat: query.lat, lng: query.lng, at: currentAt },
       );
-      if (speedKmh !== null && speedKmh > 900) reason = "impossible_travel";
+      if (!reason && speedKmh !== null && speedKmh > 900) reason = "impossible_travel";
     }
     const allocatedRegion = serial.rows[0].allocated_region as string | null;
     if (!reason && query.region && allocatedRegion && query.region.toLowerCase() !== allocatedRegion.toLowerCase()) {
       reason = "region_mismatch";
     }
-    if (!reason && last) reason = "repeat_scan";
 
     await pool.query(
       "INSERT INTO scan_events (code, kind, lat, lng, region, flagged, reason) VALUES ($1, 'verify', $2, $3, $4, $5, $6)",
       [code, query.lat ?? null, query.lng ?? null, query.region ?? null, Boolean(reason), reason],
     );
+    // The first consumer scan of a sold unit completes its lifecycle.
+    if (status === "sold") {
+      await inTransaction(async (client) => {
+        const changed = await client.query("UPDATE serials SET status = 'verified' WHERE code = $1 AND status = 'sold' RETURNING code", [code]);
+        if (changed.rowCount) await client.query("INSERT INTO serial_events (code, from_status, to_status, actor) VALUES ($1, 'sold', 'verified', 'consumer-scan')", [code]);
+      });
+      serial.rows[0].status = "verified";
+    }
     const events = await pool.query(
       "SELECT from_status, to_status, at FROM serial_events WHERE code = $1 ORDER BY at",
       [code],
@@ -86,7 +96,7 @@ export async function verifyRoutes(app: FastifyInstance): Promise<void> {
     const hash = createHash("sha256").update(body.claim_code).digest();
     const result = await inTransaction(async (client) => {
       const serial = await client.query(
-        "SELECT claim_code_hash, claimed_at FROM serials WHERE code = $1 FOR UPDATE",
+        "SELECT claim_code_hash, claimed_at, status FROM serials WHERE code = $1 FOR UPDATE",
         [body.code],
       );
       if (!serial.rowCount) return { ok: false as const, error: "Kode serial tidak ditemukan.", statusCode: 404 };
@@ -96,6 +106,11 @@ export async function verifyRoutes(app: FastifyInstance): Promise<void> {
       if (expected.length !== hash.length || !timingSafeEqual(expected, hash)) {
         await client.query("INSERT INTO scan_events (code, kind, flagged, reason) VALUES ($1, 'claim', true, 'invalid_claim_code')", [body.code]);
         return { ok: false as const, error: "Kode klaim tidak valid.", statusCode: 400 };
+      }
+      // A valid code on an unsold unit means the pack was opened before sale.
+      if (serial.rows[0].status !== "sold" && serial.rows[0].status !== "verified") {
+        await client.query("INSERT INTO scan_events (code, kind, flagged, reason) VALUES ($1, 'claim', true, 'claim_before_sale')", [body.code]);
+        return { ok: false as const, error: "Unit belum tercatat terjual. Kalau baru dibeli, coba lagi setelah kasir sinkron.", statusCode: 409 };
       }
       await client.query("UPDATE serials SET claimed_at = now() WHERE code = $1", [body.code]);
       await client.query("INSERT INTO scan_events (code, kind) VALUES ($1, 'claim')", [body.code]);

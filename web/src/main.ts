@@ -39,25 +39,12 @@ function renderApp(): void {
       '<div class="workspace">',
         '<header class="topbar">',
           '<div class="date-context"><span>MGMI / OPERASI</span><strong>' + now + "</strong></div>",
-          '<div class="axis-control"><label for="weight-axis">BOBOT TEKS</label><input id="weight-axis" type="range" min="300" max="800" step="1" value="625" aria-describedby="weight-value" /><output id="weight-value" for="weight-axis">625</output></div>',
           '<div class="data-mode"><span class="status-dot"></span> Data demo</div>',
         "</header>",
         '<main id="view" class="main-content" aria-live="polite"></main>',
       "</div>",
     "</div>",
   ].join("");
-
-  const axis = document.querySelector<HTMLInputElement>("#weight-axis")!;
-  const output = document.querySelector<HTMLOutputElement>("#weight-value")!;
-  const savedWeight = localStorage.getItem("mgmi-display-weight") ?? "625";
-  axis.value = savedWeight;
-  output.value = savedWeight;
-  document.documentElement.style.setProperty("--display-weight", savedWeight);
-  axis.addEventListener("input", () => {
-    output.value = axis.value;
-    document.documentElement.style.setProperty("--display-weight", axis.value);
-    localStorage.setItem("mgmi-display-weight", axis.value);
-  });
 
   routes[active].render(document.querySelector<HTMLElement>("#view")!);
 }

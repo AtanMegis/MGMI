@@ -25,6 +25,27 @@ describe("serial verification anomaly detection", () => {
     expect(trace.json().lineage[0].code).toBe("UNIT-1");
   });
 
+  it("treats a second scan from the same place as previously verified, not suspicious", async () => {
+    const url = "/verify/UNIT-1?lat=-6.2088&lng=106.8456&region=DKI%20Jakarta";
+    await app.inject({ method: "GET", url });
+    const second = await app.inject({ method: "GET", url });
+    expect(second.json()).toMatchObject({ verdict: "previously_verified", flagged: false });
+  });
+
+  it("never calls a quarantined unit authentic", async () => {
+    await pool.query("UPDATE serials SET status = 'quarantined' WHERE code = 'UNIT-1'");
+    const response = await app.inject({ method: "GET", url: "/verify/UNIT-1" });
+    expect(response.json()).toMatchObject({ verdict: "suspected", reason: "on_hold" });
+  });
+
+  it("moves a sold unit to verified on the first consumer scan", async () => {
+    await pool.query("UPDATE serials SET status = 'sold' WHERE code = 'UNIT-1'");
+    const response = await app.inject({ method: "GET", url: "/verify/UNIT-1" });
+    expect(response.json().serial.status).toBe("verified");
+    const events = await pool.query("SELECT from_status, to_status FROM serial_events WHERE code = 'UNIT-1'");
+    expect(events.rows).toEqual([{ from_status: "sold", to_status: "verified" }]);
+  });
+
   it("flags an implausible Jakarta-to-Medan scan in ten minutes", async () => {
     await pool.query(
       "INSERT INTO scan_events (code,kind,lat,lng,region,at) VALUES ('UNIT-1','verify',-6.2088,106.8456,'DKI Jakarta',now()-interval '10 minutes')",

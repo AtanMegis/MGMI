@@ -29,13 +29,13 @@ sequenceDiagram
   participant D as PostgreSQL
   C->>A: GET /verify/:code (optional coordinates and region)
   A->>D: Load serial/product + latest verification scan
-  A->>A: Compare travel speed (>900 km/h), region, repeat scan
+  A->>A: Check unit status, travel speed (>900 km/h), region
   A->>D: Insert scan_event with flag/reason
   A->>D: Read serial_events history
   A-->>C: authentic / previously_verified / suspected + trace
 ~~~
 
-serials.parent_code represents pallet → carton → unit lineage. A recursive CTE loads and locks a requested serial and all descendants before a transition. Every row must permit the same transition in the single state map in src/domain/serialStateMachine.ts; status changes and serial_events inserts commit together or roll back together. Claims hash the submitted hidden code with SHA-256 and lock the serial row, so the same serial can be claimed only once. This demo awards a fixed 100 points and has no user account or per-account daily cap.
+serials.parent_code represents pallet → carton → unit lineage. A recursive CTE loads and locks a requested serial and all descendants before a transition. Every row must permit the same transition in the single state map in src/domain/serialStateMachine.ts; status changes and serial_events inserts commit together or roll back together. Claims hash the submitted hidden code with SHA-256 and lock the serial row, so the same serial can be claimed only once. A claim is accepted only after the unit is recorded as sold; an earlier attempt with a valid code is logged as a claim_before_sale anomaly. A unit that is quarantined, flagged or not yet released is never reported authentic, a repeat scan alone is reported as previously_verified, and the first consumer scan of a sold unit moves it to verified. This demo awards a fixed 100 points and has no user account or per-account daily cap.
 
 ## Data model
 
@@ -62,11 +62,12 @@ PostgreSQL constraints enforce non-negative stock and reserved + quarantine <= o
 ## Concurrency and idempotency
 
 - **Order reservation:** one conditional UPDATE stock ... WHERE on_hand - reserved - quarantine >= qty RETURNING ... per SKU. Each order transaction processes SKU IDs in sorted order to reduce deadlock risk. A failed line rolls back the whole order. Reusing an Idempotency-Key with the same line items returns the original order; a changed payload is rejected.
-- **Order lifecycle:** pay is a conditional reserved → paid update. Fulfillment atomically decrements both on_hand and reserved. Cancellation releases reservations. The database check is a final invariant guard.
+- **Order lifecycle:** pay is a conditional reserved → paid update. Fulfillment atomically decrements both on_hand and reserved. Cancellation locks the order row and releases its reservations; a needs_reallocation order can be cancelled without releasing twice. The database check is a final invariant guard.
 - **Serial lifecycle:** conditional updates and the recursive row lock prevent invalid or duplicate transitions. Audit records share the same transaction.
-- **POS sync:** each client_txn_id is a unique key. INSERT ... ON CONFLICT DO NOTHING RETURNING detects replay; an existing result is returned without touching inventory again. A transaction batch is atomic.
-- **Offline/online conflict:** a store sale that occurred offline is accepted. If an active online reservation exists at that store for the same SKU, the order changes to needs_reallocation, all of its reservations are released, and a sync_conflicts record is written before physical stock is decremented.
+- **POS sync:** each client_txn_id is a unique key. INSERT ... ON CONFLICT DO NOTHING RETURNING detects replay; an existing result is returned without touching inventory again. Each sale runs in its own database transaction, so a rejected one does not block the others.
+- **Offline/online conflict:** a store sale that occurred offline is accepted. Online orders are touched only when no free unit is left: the latest unpaid order (then the latest paid one) changes to needs_reallocation, its reservations are released, and a sync_conflicts record is written.
+- **Test isolation:** the demo uses the mgmi database; automated tests truncate and use mgmi_test.
 
 ## Prototype boundaries
 
-The serial verifier trusts optional coordinates and region supplied by the caller; it does not geocode, authenticate a scan, or prove consumer identity. The 900 km/h rule is an anomaly signal, not a fraud verdict. Region mismatch and repeat scans are also signals. Production should use trusted location context, rate limits, privacy controls, account-bound claims, channel stock buffers, and an operator-reviewed resolution workflow. The command-center days-of-inventory estimate uses the last seven days of POS-synced units and is null when no sales are observed.
+The serial verifier trusts optional coordinates and region supplied by the caller; it does not geocode, authenticate a scan, or prove consumer identity. The 900 km/h rule is an anomaly signal, not a fraud verdict. Region mismatch is also a signal. Production should use trusted location context, rate limits, privacy controls, account-bound claims, channel stock buffers, and an operator-reviewed resolution workflow. The command-center days-of-inventory estimate uses the last seven days of POS-synced units and is null when no sales are observed.

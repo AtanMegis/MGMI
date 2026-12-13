@@ -40,7 +40,7 @@ export interface CommandCenterData {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch("/api" + path, {
     ...init,
-    headers: { "content-type": "application/json", ...init.headers },
+    headers: { ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers },
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error ?? "Permintaan tidak berhasil.");

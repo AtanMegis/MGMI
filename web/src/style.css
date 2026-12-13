@@ -50,7 +50,7 @@ a { color: inherit; }
   padding: 27px 19px 18px; background: var(--paper); border-right: 1px solid var(--divider);
 }
 .wordmark { display: flex; flex-direction: column; gap: 2px; width: fit-content; color: var(--ink); text-decoration: none; font-size: 25px; font-weight: 760; letter-spacing: -.06em; }
-.wordmark span, .rail-label, .date-context span, .axis-control label, .column-note, .trace-select {
+.wordmark span, .rail-label, .date-context span, .column-note, .trace-select {
   font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: .08em;
 }
 .wordmark span { color: var(--muted); font-size: 9px; letter-spacing: .1em; }
@@ -75,11 +75,7 @@ a { color: inherit; }
 .date-context { display: grid; gap: 4px; min-width: 200px; }
 .date-context span { color: var(--muted); font-size: 9px; }
 .date-context strong { font-size: 12px; font-weight: 570; }
-.axis-control { display: grid; grid-template-columns: 96px minmax(100px, 190px) 35px; align-items: center; gap: 10px; margin-left: auto; }
-.axis-control label { color: var(--muted); font-size: 9px; }
-.axis-control input { width: 100%; accent-color: var(--accent); }
-.axis-control output { color: var(--accent); text-align: right; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
-.data-mode { display: flex; align-items: center; gap: 8px; padding-left: 19px; border-left: 1px solid var(--divider); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.data-mode { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-left: 19px; border-left: 1px solid var(--divider); color: var(--muted); font-size: 11px; white-space: nowrap; }
 .data-mode .status-dot { background: #65718a; }
 .main-content { width: min(100%, 1540px); margin: 0 auto; padding: 32px 34px 48px; }
 
@@ -227,7 +223,6 @@ a { color: inherit; }
   .topbar { flex-wrap: wrap; gap: 9px 15px; padding: 11px 17px; }
   .date-context { flex: 1; }
   .data-mode { border-left: 0; padding-left: 0; font-size: 10px; }
-  .axis-control { order: 3; grid-template-columns: 92px minmax(80px, 1fr) 32px; width: 100%; margin: 2px 0 0; }
   .main-content { padding: 23px 15px 36px; }
   .page-heading { align-items: start; flex-direction: column; gap: 13px; margin-bottom: 19px; }
   .page-heading h1 { font-size: 28px; }

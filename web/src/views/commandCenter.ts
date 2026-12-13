@@ -74,7 +74,7 @@ function renderSignals(data: CommandCenterData): string {
   const signals = [
     ...data.anomalies.map((item) => ({
       title: item.serial_code,
-      detail: (item.region ?? "Region not supplied") + " · " + reasonLabel(item.reason),
+      detail: (item.region ?? "Tanpa lokasi") + " · " + reasonLabel(item.reason),
       at: item.at,
       kind: "Anomali scan",
       status: "status-warning",
@@ -101,7 +101,10 @@ function resolutionLabel(resolution: string): string {
 function reasonLabel(reason: string | null): string {
   if (reason === "impossible_travel") return "Kecepatan perjalanan di atas 900 km/jam";
   if (reason === "region_mismatch") return "Di luar wilayah alokasi";
-  if (reason === "repeat_scan") return "Pernah dipindai";
+  if (reason === "on_hold") return "Unit ditahan atau dikarantina";
+  if (reason === "not_released") return "Discan sebelum keluar dari gudang";
+  if (reason === "claim_before_sale") return "Klaim poin sebelum unit terjual";
+  if (reason === "invalid_claim_code") return "Kode klaim salah";
   return reason ?? "Tinjau scan";
 }
 
@@ -169,7 +172,7 @@ async function reserveOnline(host: HTMLElement): Promise<void> {
     localStorage.setItem("mgmi-demo-online-order", order.id);
     await loadData(host);
     host.querySelector<HTMLElement>("#simulation-result")!.textContent =
-      "Order online " + order.id.slice(0, 8) + " memesan 1 unit. Jual serial tersebut lewat Kasir POS saat offline untuk melihat pengalihan order.";
+      "Order online " + order.id.slice(0, 8) + " memesan 1 unit.";
   } catch (error) {
     result.textContent = error instanceof Error ? error.message : "Reservasi tidak berhasil dibuat.";
   } finally {

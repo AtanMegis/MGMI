@@ -75,9 +75,13 @@ function renderResult(result: VerifyResult): string {
         ? "Perjalanan antarscan melampaui 900 km/jam."
     : result.reason === "region_mismatch"
       ? "Wilayah scan berbeda dari alokasi serial."
-      : result.reason === "repeat_scan"
-        ? "Serial ini pernah dipindai sebelumnya."
-        : "Tidak ada anomali yang terdeteksi pada scan ini.";
+      : result.reason === "on_hold"
+        ? "Unit ini ditahan (karantina atau ditandai). Jangan dikonsumsi sebelum dicek."
+        : result.reason === "not_released"
+          ? "Unit ini belum tercatat keluar ke toko atau mitra."
+          : result.verdict === "previously_verified"
+            ? "Serial ini sudah pernah diverifikasi. Kalau bukan oleh Anda, periksa segel kemasan."
+            : "Tidak ada anomali yang terdeteksi pada scan ini.";
   const history = result.history.length
     ? result.history.map((event) => '<div class="history-row"><span>' + escapeHtml(event.from_status.replaceAll("_", " ")) + " → " + escapeHtml(event.to_status.replaceAll("_", " ")) + '</span><small>' + escapeHtml(formatWhen(event.at)) + "</small></div>").join("")
     : '<div class="empty-state">Belum ada catatan perpindahan status.</div>';
@@ -87,7 +91,7 @@ function renderResult(result: VerifyResult): string {
     '<div class="serial-summary"><span class="mono-label">SERIAL</span><strong>' + escapeHtml(result.serial.code) + '</strong><span class="product-name">' + escapeHtml(result.serial.product) + '</span><span class="product-meta">Status: ' + escapeHtml(result.serial.status.replaceAll("_", " ")) + ' · Alokasi: ' + escapeHtml(result.serial.allocated_region ?? "belum ditetapkan") + "</span></div>",
     '<div class="lineage-list"><h3>Jejak produk</h3><div>' + lineage + "</div></div>",
     '<div class="trace-history"><h3>Perjalanan status</h3>' + history + "</div>",
-    '<div class="claim-box"><h3>Klaim poin dalam kemasan</h3><p class="field-help">Kode tersembunyi demo untuk serial 0001: MGMI-CLAIM-001. Satu klaim per serial.</p>',
+    '<div class="claim-box"><h3>Klaim poin dalam kemasan</h3><p class="field-help">Kode tersembunyi demo untuk serial 0001: MGMI-CLAIM-001. Poin aktif setelah unit tercatat terjual di Kasir POS; satu klaim per serial.</p>',
       '<form id="claim-form"><label class="field-label" for="claim-code">Kode klaim</label><div class="claim-fields"><input class="text-input" id="claim-code" name="claim_code" placeholder="Masukkan kode dari dalam kemasan" required /><button class="button button-quiet" type="submit">Klaim poin</button></div></form>',
       '<div class="claim-result" id="claim-result" role="status"></div></div>',
   ].join("");

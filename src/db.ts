@@ -6,7 +6,7 @@ if (existsSync(".env")) process.loadEnvFile(".env");
 const { Pool } = pg;
 
 export const pool = new Pool({
-  connectionString: process.env.DATABASE_URL ?? "postgres://mgmi:mgmi_local_only@localhost:5432/mgmi_test",
+  connectionString: process.env.DATABASE_URL ?? "postgres://mgmi:mgmi_local_only@localhost:5432/mgmi",
   max: 20,
 });
 

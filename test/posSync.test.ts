@@ -33,21 +33,56 @@ describe("POS offline sync", () => {
     expect(stock.rows[0].on_hand).toBe(9);
   });
 
-  it("keeps a completed offline sale and reallocates a conflicting online order", async () => {
-    const order = await app.inject({
-      method: "POST",
-      url: "/orders",
-      headers: { "idempotency-key": "online-001" },
-      payload: { channel: "web", location_id: "store-jkt", lines: [{ sku_id: "mgmi-balance", qty: 1 }] },
-    });
-    const synced = await app.inject({ method: "POST", url: "/pos/sync", payload: { transactions: [{ ...transaction, client_txn_id: "txn-split" }] } });
-    expect(order.statusCode).toBe(201);
+  const order = (key: string, qty = 1) => app.inject({
+    method: "POST",
+    url: "/orders",
+    headers: { "idempotency-key": key },
+    payload: { channel: "web", location_id: "store-jkt", lines: [{ sku_id: "mgmi-balance", qty }] },
+  });
+  const sync = (...transactions: object[]) => app.inject({ method: "POST", url: "/pos/sync", payload: { transactions } });
+  const stock = async () => (await pool.query("SELECT on_hand, reserved FROM stock WHERE sku_id = 'mgmi-balance'")).rows[0];
+  const statusOf = async (id: string) => (await pool.query("SELECT status FROM orders WHERE id = $1", [id])).rows[0].status;
+
+  it("keeps the offline sale of the last unit and reallocates the online order", async () => {
+    await pool.query("UPDATE stock SET on_hand = 1 WHERE sku_id = 'mgmi-balance'");
+    const online = await order("online-001");
+    const synced = await sync({ ...transaction, client_txn_id: "txn-split" });
     expect(synced.statusCode).toBe(200);
-    const status = await pool.query("SELECT status FROM orders WHERE id = $1", [order.json().id]);
+    expect(await statusOf(online.json().id)).toBe("needs_reallocation");
     const conflict = await pool.query("SELECT resolution FROM sync_conflicts WHERE serial_code = 'UNIT-1'");
-    expect(status.rows[0].status).toBe("needs_reallocation");
     expect(conflict.rows[0].resolution).toBe("offline_sale_wins_order_needs_reallocation");
-    const stock = await pool.query("SELECT on_hand, reserved FROM stock WHERE sku_id = 'mgmi-balance'");
-    expect(stock.rows[0]).toEqual({ on_hand: 9, reserved: 0 });
+    expect(await stock()).toEqual({ on_hand: 0, reserved: 0 });
+
+    const cancelled = await app.inject({ method: "POST", url: "/orders/" + online.json().id + "/cancel" });
+    expect(cancelled.statusCode).toBe(200);
+    expect(await stock()).toEqual({ on_hand: 0, reserved: 0 });
+  });
+
+  it("leaves online orders alone while the store still has a free unit", async () => {
+    const online = await order("online-002");
+    await sync(transaction);
+    expect(await statusOf(online.json().id)).toBe("reserved");
+    expect((await pool.query("SELECT count(*)::int AS total FROM sync_conflicts")).rows[0].total).toBe(0);
+    expect(await stock()).toEqual({ on_hand: 9, reserved: 1 });
+  });
+
+  it("takes the unit from the latest unpaid order, so earlier and paid orders keep theirs", async () => {
+    await pool.query("UPDATE stock SET on_hand = 3 WHERE sku_id = 'mgmi-balance'");
+    const earlier = await order("online-early");
+    const latestUnpaid = await order("online-late");
+    const paid = await order("online-paid");
+    await app.inject({ method: "POST", url: "/orders/" + paid.json().id + "/pay" });
+    await sync(transaction);
+    expect(await statusOf(earlier.json().id)).toBe("reserved");
+    expect(await statusOf(latestUnpaid.json().id)).toBe("needs_reallocation");
+    expect(await statusOf(paid.json().id)).toBe("paid");
+  });
+
+  it("does not let one bad transaction block the rest of the batch", async () => {
+    const synced = await sync({ ...transaction, client_txn_id: "txn-bad", serial_codes: ["NOPE"] }, transaction);
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json().results.map((item: { result: { accepted: boolean } }) => item.result.accepted)).toEqual([false, true]);
+    expect(await stock()).toEqual({ on_hand: 9, reserved: 0 });
+    expect((await pool.query("SELECT client_txn_id FROM pos_transactions")).rows).toEqual([{ client_txn_id: "txn-001" }]);
   });
 });

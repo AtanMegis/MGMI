@@ -73,15 +73,18 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
   app.post("/orders/:id/cancel", async (request, reply) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     const result = await inTransaction(async (client) => {
-      const updated = await client.query(
-        "UPDATE orders SET status = 'cancelled' WHERE id = $1 AND status IN ('reserved','paid') RETURNING id",
-        [id],
-      );
-      if (!updated.rowCount) throw new HttpError(409, "Order tidak bisa dibatalkan pada status saat ini.");
-      const lines = await client.query("SELECT sku_id, qty FROM order_lines WHERE order_id = $1 ORDER BY sku_id", [id]);
-      const location = await client.query("SELECT location_id FROM orders WHERE id = $1", [id]);
-      for (const line of lines.rows) {
-        await client.query("UPDATE stock SET reserved = reserved - $3 WHERE sku_id = $1 AND location_id = $2", [line.sku_id, location.rows[0].location_id, line.qty]);
+      const current = await client.query("SELECT status, location_id FROM orders WHERE id = $1 FOR UPDATE", [id]);
+      const status = current.rows[0]?.status as string | undefined;
+      if (status !== "reserved" && status !== "paid" && status !== "needs_reallocation") {
+        throw new HttpError(409, "Order tidak bisa dibatalkan pada status saat ini.");
+      }
+      await client.query("UPDATE orders SET status = 'cancelled' WHERE id = $1", [id]);
+      // needs_reallocation already gave its reservation back during POS sync.
+      if (status !== "needs_reallocation") {
+        const lines = await client.query("SELECT sku_id, qty FROM order_lines WHERE order_id = $1 ORDER BY sku_id", [id]);
+        for (const line of lines.rows) {
+          await client.query("UPDATE stock SET reserved = reserved - $3 WHERE sku_id = $1 AND location_id = $2", [line.sku_id, current.rows[0].location_id, line.qty]);
+        }
       }
       return { id, status: "cancelled" };
     });

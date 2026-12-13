@@ -13,7 +13,7 @@ npm install
 npm run dev
 ~~~
 
-Open http://localhost:5173. The API is at http://localhost:3000; Vite proxies /api requests to it. The default database URL targets mgmi_test. If you need custom values, copy .env.example to .env before starting. To reset both databases and re-run schema/seed scripts on a fresh volume:
+Open http://localhost:5173. The API is at http://localhost:3000; Vite proxies /api requests to it. The app uses the mgmi database and the tests use mgmi_test, so running tests leaves the demo data alone. If you need custom values, copy .env.example to .env before starting. If ports 3000 or 5173 are already taken, run `PORT=3100 VITE_PORT=5300 API_PROXY_TARGET=http://127.0.0.1:3100 npm run dev` and open http://localhost:5300. To reset both databases and re-run schema/seed scripts on a fresh volume:
 
 ~~~sh
 docker compose down -v
@@ -25,7 +25,7 @@ The down -v command deletes the local prototype database volume. To inspect it:
 ~~~sh
 docker compose ps
 docker compose logs -f db
-docker compose exec db psql -U mgmi -d mgmi_test
+docker compose exec db psql -U mgmi -d mgmi
 ~~~
 
 ## Verify
@@ -39,10 +39,10 @@ Integration tests use the real mgmi_test PostgreSQL database. They cover 50 conc
 
 ## Demo paths
 
-- **Cek Keaslian:** MGMI-BAL-0001; use a second scan or region Sumatera Utara to see an anomaly.
-- **Klaim loyalty:** serial MGMI-BAL-0001, hidden demo code MGMI-CLAIM-001 (one claim per serial).
-- **Command Center:** review ATP, low-stock rows, scan anomalies, and sync conflicts; the stock simulation creates 50 concurrent reservations against 10 units.
-- **Kasir POS:** queue a synthetic sale while offline, sync it, then sync again to see an idempotent replay. A matching online reservation appears in the conflict list.
+- **Cek Keaslian:** MGMI-BAL-0001 is authentic on the first scan and previously verified on the second. MGMI-BAL-0004 scanned from Sumatera Utara is flagged as out of region.
+- **Klaim loyalty:** serial MGMI-BAL-0001, hidden demo code MGMI-CLAIM-001. The claim is refused until the unit is sold through Kasir POS, then accepted once.
+- **Command Center:** review ATP, low-stock rows, scan anomalies, and sync conflicts; the stock simulation sends 50 concurrent reservations against the store's free stock and releases them afterwards.
+- **Kasir POS:** while offline, press "Habiskan stok lewat order online" and queue a sale; go online and sync. The sale is kept and the latest web order appears in the conflict list. "Sync ulang" shows an idempotent replay.
 
 ## API outline
 

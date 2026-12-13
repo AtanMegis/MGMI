@@ -35,8 +35,14 @@ describe("serial lifecycle", () => {
     expect(count.rows[0].total).toBe(0);
   });
 
-  it("accepts the hidden claim code once per serial", async () => {
+  it("awards the hidden claim code only after the unit is sold, and only once", async () => {
     const payload = { code: "UNIT-1", claim_code: "MGMI-CLAIM-001" };
+    const onShelf = await app.inject({ method: "POST", url: "/claims", payload });
+    expect(onShelf.statusCode).toBe(409);
+    const flag = await pool.query("SELECT reason FROM scan_events WHERE code = 'UNIT-1' AND flagged");
+    expect(flag.rows).toEqual([{ reason: "claim_before_sale" }]);
+
+    await app.inject({ method: "POST", url: "/serials/UNIT-1/transition", payload: { to: "sold" } });
     const first = await app.inject({ method: "POST", url: "/claims", payload });
     const replay = await app.inject({ method: "POST", url: "/claims", payload });
     expect(first.statusCode).toBe(201);
